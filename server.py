@@ -98,9 +98,14 @@ class VerifyRequest(BaseModel):
 
 
 def _has_modsafe_access(request: Request) -> bool:
-    if str(MODSAFE_ACCESS_TIER_ID).strip().lower() == "free": return bool(auth.get("allowed"))
-    auth = request.session.get("modsafe_auth") or {}
-    return bool(auth.get("allowed")) and str(auth.get("tier_id") or "") == str(MODSAFE_ACCESS_TIER_ID)
+  auth = request.session.get("modsafe_auth") or {}
+  if not MODSAFE_ACCESS_TIER_ID:
+    return False
+  if str(MODSAFE_ACCESS_TIER_ID).strip().lower() == "free":
+    return bool(auth.get("allowed"))
+  return bool(auth.get("allowed")) and str(
+      auth.get("tier_id") or ""
+  ) == str(MODSAFE_ACCESS_TIER_ID)
 
 
 def _extract_email_and_status(payload: dict[str, Any], event_name: str) -> tuple[str | None, bool, str | None]:
