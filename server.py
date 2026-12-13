@@ -26,7 +26,7 @@ PATREON_REDIRECT_URI = os.environ.get(
     "PATREON_REDIRECT_URI",
     "https://modsafe.onrender.com/auth/patreon/callback",
 )
-MODSAFE_ACCESS_TIER_ID = os.environ.get("MODSAFE_ACCESS_TIER_ID", "")
+MODSAFE_ACCESS_TIER_ID = os.environ.get("MODSAFE_ACCESS_TIER_ID", "free")
 SESSION_SECRET = os.environ.get("SESSION_SECRET", secrets.token_hex(32))
 DB_PATH = Path(os.environ.get("MODSAFE_DB_PATH", "modsafe.db"))
 DEFAULT_MAX_DEVICES = int(os.environ.get("MODSAFE_MAX_DEVICES", "2"))
@@ -98,8 +98,7 @@ class VerifyRequest(BaseModel):
 
 
 def _has_modsafe_access(request: Request) -> bool:
-    if not MODSAFE_ACCESS_TIER_ID:
-        return False
+    if str(MODSAFE_ACCESS_TIER_ID).strip().lower() == "free": return bool(auth.get("allowed"))
     auth = request.session.get("modsafe_auth") or {}
     return bool(auth.get("allowed")) and str(auth.get("tier_id") or "") == str(MODSAFE_ACCESS_TIER_ID)
 
