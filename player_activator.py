@@ -9,7 +9,6 @@ from tkinter import filedialog, messagebox
 import requests
 from cryptography.fernet import Fernet
 
-# CSERÉLD LE A RENDER ÁLTAL ADOTT LINKRE (perjel nélkül a végén!):
 SERVER_URL = "https://IDE-IRD-A-RENDER-LINKEDET.onrender.com"
 
 
@@ -21,35 +20,35 @@ def get_machine_hwid() -> str:
 def activate_mod():
     zip_path = entry_zip.get().strip()
     out_dir = entry_out.get().strip()
-    license_key = entry_key.get().strip()
+    patron_email = entry_email.get().strip()
 
     if not zip_path or not os.path.exists(zip_path):
         messagebox.showerror("Hiba", "Válaszd ki a letöltött védett mod fájlt (.zip)!")
         return
     if not out_dir:
-        messagebox.showerror("Hiba", "Válaszd ki a célmappát (pl. a játék mods mappája)!")
+        messagebox.showerror("Hiba", "Válaszd ki a célmappát!")
         return
-    if not license_key:
-        messagebox.showerror("Hiba", "Add meg a licenckulcsodat!")
+    if not patron_email:
+        messagebox.showerror("Hiba", "Add meg a Patreon-tagságodhoz tartozó e-mail címet!")
         return
 
-    btn_activate.config(state="disabled", text="Kapcsolódás a szerverhez (max 60 mp)...")
+    btn_activate.config(state="disabled", text="Automatikus jogosultság-ellenőrzés...")
     root.update()
 
     try:
         with zipfile.ZipFile(zip_path, "r") as zf:
-            if "modguard_manifest.json" not in zf.namelist() or "protected_mod.mgdata" not in zf.namelist():
-                messagebox.showerror("Hiba", "Ez nem érvényes ModGuard védett csomag!")
+            if "modsafe_manifest.json" not in zf.namelist() or "protected_mod.mgdata" not in zf.namelist():
+                messagebox.showerror("Hiba", "Ez nem érvényes ModSafe védett csomag!")
                 return
 
-            manifest = json.loads(zf.read("modguard_manifest.json").decode("utf-8"))
+            manifest = json.loads(zf.read("modsafe_manifest.json").decode("utf-8"))
             encrypted_data = zf.read("protected_mod.mgdata")
 
         hwid = get_machine_hwid()
         resp = requests.post(
             f"{SERVER_URL.rstrip('/')}/api/verify",
             json={
-                "license_key": license_key,
+                "patron_identifier": patron_email,
                 "mod_id": manifest["mod_id"],
                 "hwid": hwid,
             },
@@ -57,8 +56,8 @@ def activate_mod():
         )
 
         if resp.status_code != 200:
-            detail = resp.json().get("detail", "Ismeretlen hiba az ellenőrzés során.")
-            messagebox.showerror("Aktiválás elutasítva", detail)
+            detail = resp.json().get("detail", "A tagság ellenőrzése sikertelen.")
+            messagebox.showerror("Hozzáférés megtagadva", detail)
             return
 
         data = resp.json()
@@ -72,7 +71,7 @@ def activate_mod():
 
         messagebox.showinfo(
             "Sikeres aktiválás!",
-            f"Üdv, {data['buyer']}!\nA mod sikeresen telepítve ide:\n{final_file}",
+            f"Sikeres tagság-ellenőrzés ({data['patron']})!\nA mod telepítve ide:\n{final_file}",
         )
 
     except Exception as e:
@@ -96,7 +95,7 @@ def browse_out():
 
 
 root = tk.Tk()
-root.title("ModGuard - Mod Aktiváló és Telepítő")
+root.title("ModSafe - Automatikus Aktiváló")
 root.geometry("500x300")
 root.resizable(False, False)
 
@@ -107,16 +106,16 @@ entry_zip = tk.Entry(frame_zip)
 entry_zip.pack(side="left", fill="x", expand=True)
 tk.Button(frame_zip, text="Tallózás...", command=browse_zip).pack(side="right", padx=(5, 0))
 
-tk.Label(root, text="2. Játék Mods mappa (ahová települjön):").pack(anchor="w", padx=20, pady=(10, 2))
+tk.Label(root, text="2. Játék Mods mappa:").pack(anchor="w", padx=20, pady=(10, 2))
 frame_out = tk.Frame(root)
 frame_out.pack(fill="x", padx=20)
 entry_out = tk.Entry(frame_out)
 entry_out.pack(side="left", fill="x", expand=True)
 tk.Button(frame_out, text="Mappa...", command=browse_out).pack(side="right", padx=(5, 0))
 
-tk.Label(root, text="3. Licenckulcsod (pl. MG-XXXX-XXXX-XXXX):").pack(anchor="w", padx=20, pady=(10, 2))
-entry_key = tk.Entry(root)
-entry_key.pack(fill="x", padx=20)
+tk.Label(root, text="3. Patreon e-mail címed (automatikus tagság-ellenőrzés):").pack(anchor="w", padx=20, pady=(10, 2))
+entry_email = tk.Entry(root)
+entry_email.pack(fill="x", padx=20)
 
 btn_activate = tk.Button(
     root,
