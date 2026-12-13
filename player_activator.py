@@ -12,11 +12,22 @@ import requests
 
 SERVER_URL = os.environ.get("MODSAFE_SERVER_URL", "https://modsafe.onrender.com").rstrip("/")
 
+BG_MAIN = "#0f1117"
+BG_CARD = "#171b24"
+BG_INPUT = "#0c0f14"
+BORDER = "#2a3140"
+FG_TEXT = "#f3f4f6"
+FG_MUTED = "#9ca3af"
+ACCENT = "#2563eb"
+ACCENT_HOVER = "#1d4ed8"
+
 I18N = {
     "en": {
         "title": "ModSafe Activator",
+        "subtitle": "Protected Mod Verification & Installer",
         "lang": "Language:",
         "email": "Patreon Email:",
+        "email_hint": "Enter the email linked to your Patreon membership",
         "zip_file": "Protected Mod ZIP:",
         "target_dir": "Target Mods Folder:",
         "browse": "Browse...",
@@ -37,8 +48,10 @@ I18N = {
     },
     "hu": {
         "title": "ModSafe Aktiváló",
+        "subtitle": "Védett modok ellenőrzése és telepítése",
         "lang": "Nyelv:",
         "email": "Patreon e-mail cím:",
+        "email_hint": "Add meg a Patreon-tagságodhoz tartozó e-mail címet",
         "zip_file": "Védett Mod ZIP:",
         "target_dir": "Cél Mods mappa:",
         "browse": "Tallózás...",
@@ -59,8 +72,10 @@ I18N = {
     },
     "de": {
         "title": "ModSafe Aktivator",
+        "subtitle": "Geschützte Mod-Prüfung & Installation",
         "lang": "Sprache:",
         "email": "Patreon-E-Mail:",
+        "email_hint": "Gib die E-Mail-Adresse deiner Patreon-Mitgliedschaft ein",
         "zip_file": "Geschütztes Mod-ZIP:",
         "target_dir": "Ziel-Mod-Ordner:",
         "browse": "Durchsuchen...",
@@ -81,8 +96,10 @@ I18N = {
     },
     "es": {
         "title": "Activador ModSafe",
+        "subtitle": "Verificación e instalación de mods protegidos",
         "lang": "Idioma:",
         "email": "Correo de Patreon:",
+        "email_hint": "Introduce el correo vinculado a tu suscripción de Patreon",
         "zip_file": "ZIP de mod protegido:",
         "target_dir": "Carpeta destino de mods:",
         "browse": "Examinar...",
@@ -103,8 +120,10 @@ I18N = {
     },
     "fr": {
         "title": "Activateur ModSafe",
+        "subtitle": "Vérification et installation de mods protégés",
         "lang": "Langue :",
         "email": "E-mail Patreon :",
+        "email_hint": "Saisissez l'e-mail lié à votre abonnement Patreon",
         "zip_file": "ZIP du mod protégé :",
         "target_dir": "Dossier cible des mods :",
         "browse": "Parcourir...",
@@ -156,68 +175,201 @@ def extract_mod(zip_path: Path, target_dir: Path) -> None:
 class ActivatorApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.lang = "hu"
+        self.lang = "en"
         self.hwid = get_hwid()
 
-        self.root.geometry("560x290")
-        self.root.resizable(False, False)
+        self.root.configure(bg=BG_MAIN)
+        self.root.geometry("620x420")
+        self.root.minsize(580, 400)
 
-        pad = {"padx": 12, "pady": 6}
+        self._configure_styles()
 
-        top = tk.Frame(root)
-        top.pack(fill="x", **pad)
-        self.lbl_lang = tk.Label(top, text="")
-        self.lbl_lang.pack(side="left")
+        container = tk.Frame(root, bg=BG_MAIN, padx=18, pady=16)
+        container.pack(fill="both", expand=True)
+
+        # Fejléc sáv
+        header = tk.Frame(container, bg=BG_MAIN)
+        header.pack(fill="x", pady=(0, 12))
+
+        title_col = tk.Frame(header, bg=BG_MAIN)
+        title_col.pack(side="left", fill="x", expand=True)
+
+        self.lbl_app_name = tk.Label(
+            title_col,
+            text="MODSAFE",
+            bg=BG_MAIN,
+            fg="#60a5fa",
+            font=("Segoe UI", 10, "bold"),
+            anchor="w",
+        )
+        self.lbl_app_name.pack(fill="x")
+
+        self.lbl_subtitle = tk.Label(
+            title_col,
+            text="",
+            bg=BG_MAIN,
+            fg=FG_MUTED,
+            font=("Segoe UI", 9),
+            anchor="w",
+        )
+        self.lbl_subtitle.pack(fill="x")
+
+        lang_box = tk.Frame(header, bg=BG_CARD, padx=10, pady=6, highlightbackground=BORDER, highlightthickness=1)
+        lang_box.pack(side="right")
+
+        self.lbl_lang = tk.Label(lang_box, text="", bg=BG_CARD, fg=FG_TEXT, font=("Segoe UI", 9, "bold"))
+        self.lbl_lang.pack(side="left", padx=(0, 6))
 
         self.lang_var = tk.StringVar(value=self.lang)
         self.lang_combo = ttk.Combobox(
-            top,
+            lang_box,
             textvariable=self.lang_var,
             values=["en", "hu", "de", "es", "fr"],
-            width=6,
+            width=5,
             state="readonly",
+            style="Dark.TCombobox",
         )
-        self.lang_combo.pack(side="left", padx=6)
+        self.lang_combo.pack(side="left")
         self.lang_combo.bind("<<ComboboxSelected>>", self._on_lang_change)
 
-        grid = tk.Frame(root)
-        grid.pack(fill="x", padx=12)
-        grid.columnconfigure(1, weight=1)
+        # Űrlapkártya
+        card = tk.Frame(container, bg=BG_CARD, padx=16, pady=14, highlightbackground=BORDER, highlightthickness=1)
+        card.pack(fill="both", expand=True)
+        card.columnconfigure(1, weight=1)
 
-        self.lbl_email = tk.Label(grid, text="")
-        self.lbl_email.grid(row=0, column=0, sticky="w", pady=5)
+        # E-mail sor
+        self.lbl_email = tk.Label(card, text="", bg=BG_CARD, fg=FG_TEXT, font=("Segoe UI", 9, "bold"), anchor="w")
+        self.lbl_email.grid(row=0, column=0, sticky="w", pady=(2, 2))
         self.email_var = tk.StringVar()
-        tk.Entry(grid, textvariable=self.email_var).grid(row=0, column=1, columnspan=2, sticky="ew", pady=5, padx=(8, 0))
+        self.ent_email = self._make_entry(card, self.email_var)
+        self.ent_email.grid(row=0, column=1, columnspan=2, sticky="ew", padx=(12, 0), pady=(2, 2))
 
-        self.lbl_zip = tk.Label(grid, text="")
-        self.lbl_zip.grid(row=1, column=0, sticky="w", pady=5)
+        self.lbl_email_hint = tk.Label(card, text="", bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 8), anchor="w")
+        self.lbl_email_hint.grid(row=1, column=1, columnspan=2, sticky="w", padx=(12, 0), pady=(0, 8))
+
+        # Védett ZIP sor
+        self.lbl_zip = tk.Label(card, text="", bg=BG_CARD, fg=FG_TEXT, font=("Segoe UI", 9, "bold"), anchor="w")
+        self.lbl_zip.grid(row=2, column=0, sticky="w", pady=6)
         self.zip_var = tk.StringVar()
-        tk.Entry(grid, textvariable=self.zip_var).grid(row=1, column=1, sticky="ew", pady=5, padx=(8, 6))
-        self.btn_zip = tk.Button(grid, text="", command=self._pick_zip)
-        self.btn_zip.grid(row=1, column=2, pady=5)
+        self.ent_zip = self._make_entry(card, self.zip_var)
+        self.ent_zip.grid(row=2, column=1, sticky="ew", padx=(12, 8), pady=6)
+        self.btn_zip = self._make_secondary_button(card, self._pick_zip)
+        self.btn_zip.grid(row=2, column=2, pady=6)
 
-        self.lbl_dir = tk.Label(grid, text="")
-        self.lbl_dir.grid(row=2, column=0, sticky="w", pady=5)
+        # Célmappa sor
+        self.lbl_dir = tk.Label(card, text="", bg=BG_CARD, fg=FG_TEXT, font=("Segoe UI", 9, "bold"), anchor="w")
+        self.lbl_dir.grid(row=3, column=0, sticky="w", pady=6)
         self.dir_var = tk.StringVar()
-        tk.Entry(grid, textvariable=self.dir_var).grid(row=2, column=1, sticky="ew", pady=5, padx=(8, 6))
-        self.btn_dir = tk.Button(grid, text="", command=self._pick_dir)
-        self.btn_dir.grid(row=2, column=2, pady=5)
+        self.ent_dir = self._make_entry(card, self.dir_var)
+        self.ent_dir.grid(row=3, column=1, sticky="ew", padx=(12, 8), pady=6)
+        self.btn_dir = self._make_secondary_button(card, self._pick_dir)
+        self.btn_dir.grid(row=3, column=2, pady=6)
 
-        self.btn_activate = tk.Button(root, text="", command=self._activate, height=2)
-        self.btn_activate.pack(fill="x", padx=12, pady=(12, 6))
+        # Fő aktiváló gomb
+        self.btn_activate = tk.Button(
+            container,
+            text="",
+            command=self._activate,
+            bg=ACCENT,
+            fg="#ffffff",
+            activebackground=ACCENT_HOVER,
+            activeforeground="#ffffff",
+            relief="flat",
+            bd=0,
+            cursor="hand2",
+            font=("Segoe UI", 10, "bold"),
+            pady=11,
+        )
+        self.btn_activate.pack(fill="x", pady=(12, 8))
+        self.btn_activate.bind("<Enter>", lambda _e: self.btn_activate.config(bg=ACCENT_HOVER))
+        self.btn_activate.bind("<Leave>", lambda _e: self.btn_activate.config(bg=ACCENT))
+
+        # Haladássáv + állapot + HWID lábléc
+        self.progress = ttk.Progressbar(container, mode="indeterminate", style="Accent.Horizontal.TProgressbar")
+        self.progress.pack(fill="x", pady=(0, 6))
+
+        footer = tk.Frame(container, bg=BG_MAIN)
+        footer.pack(fill="x")
 
         self.status_var = tk.StringVar(value="")
-        tk.Label(root, textvariable=self.status_var, anchor="w").pack(fill="x", padx=12, pady=(2, 8))
+        tk.Label(footer, textvariable=self.status_var, bg=BG_MAIN, fg=FG_MUTED, font=("Segoe UI", 9), anchor="w").pack(
+            side="left", fill="x", expand=True
+        )
+        tk.Label(
+            footer,
+            text=f"HWID: {self.hwid[:10]}…",
+            bg=BG_MAIN,
+            fg="#6b7280",
+            font=("Consolas", 8),
+        ).pack(side="right")
 
         self._apply_lang()
+
+    def _configure_styles(self) -> None:
+        style = ttk.Style()
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure(
+            "Dark.TCombobox",
+            fieldbackground=BG_INPUT,
+            background=BG_CARD,
+            foreground=FG_TEXT,
+            arrowcolor=FG_TEXT,
+            bordercolor=BORDER,
+            lightcolor=BORDER,
+            darkcolor=BORDER,
+        )
+        style.configure(
+            "Accent.Horizontal.TProgressbar",
+            troughcolor=BG_CARD,
+            background=ACCENT,
+            bordercolor=BORDER,
+            lightcolor=ACCENT,
+            darkcolor=ACCENT,
+        )
+
+    def _make_entry(self, parent: tk.Widget, var: tk.StringVar) -> tk.Entry:
+        return tk.Entry(
+            parent,
+            textvariable=var,
+            bg=BG_INPUT,
+            fg=FG_TEXT,
+            insertbackground=FG_TEXT,
+            relief="flat",
+            highlightbackground=BORDER,
+            highlightcolor=ACCENT,
+            highlightthickness=1,
+            font=("Segoe UI", 9),
+        )
+
+    def _make_secondary_button(self, parent: tk.Widget, cmd: object) -> tk.Button:
+        return tk.Button(
+            parent,
+            text="",
+            command=cmd,
+            bg="#232936",
+            fg=FG_TEXT,
+            activebackground="#2e3647",
+            activeforeground=FG_TEXT,
+            relief="flat",
+            bd=0,
+            cursor="hand2",
+            font=("Segoe UI", 9, "bold"),
+            padx=12,
+            pady=6,
+        )
 
     def _t(self, key: str) -> str:
         return I18N.get(self.lang, I18N["en"])[key]
 
     def _apply_lang(self) -> None:
         self.root.title(self._t("title"))
+        self.lbl_subtitle.config(text=self._t("subtitle"))
         self.lbl_lang.config(text=self._t("lang"))
         self.lbl_email.config(text=self._t("email"))
+        self.lbl_email_hint.config(text=self._t("email_hint"))
         self.lbl_zip.config(text=self._t("zip_file"))
         self.lbl_dir.config(text=self._t("target_dir"))
         self.btn_zip.config(text=self._t("browse"))
@@ -226,7 +378,7 @@ class ActivatorApp:
         self.status_var.set(self._t("status_ready"))
 
     def _on_lang_change(self, _event: object) -> None:
-        self.lang = self.lang_var.get() or "hu"
+        self.lang = self.lang_var.get() or "en"
         self._apply_lang()
 
     def _pick_zip(self) -> None:
@@ -238,6 +390,18 @@ class ActivatorApp:
         path = filedialog.askdirectory()
         if path:
             self.dir_var.set(path)
+
+    def _set_busy(self, busy: bool, status_text: str) -> None:
+        self.status_var.set(status_text)
+        state = "disabled" if busy else "normal"
+        self.btn_activate.config(state=state)
+        self.btn_zip.config(state=state)
+        self.btn_dir.config(state=state)
+        if busy:
+            self.progress.start(12)
+        else:
+            self.progress.stop()
+        self.root.update_idletasks()
 
     def _activate(self) -> None:
         email = self.email_var.get().strip()
@@ -260,8 +424,7 @@ class ActivatorApp:
             return
 
         required_tier = (manifest or {}).get("required_tier_id")
-        self.status_var.set(self._t("status_checking"))
-        self.root.update_idletasks()
+        self._set_busy(True, self._t("status_checking"))
 
         try:
             resp = requests.post(
@@ -278,7 +441,7 @@ class ActivatorApp:
             resp.raise_for_status()
             data = resp.json()
         except Exception as exc:
-            self.status_var.set(self._t("status_ready"))
+            self._set_busy(False, self._t("status_ready"))
             messagebox.showerror(self._t("title"), f"{self._t('err_network')} {exc}")
             return
 
@@ -290,7 +453,7 @@ class ActivatorApp:
                 "hwid_limit": self._t("err_hwid"),
             }
             msg = reason_map.get(reason, f"{self._t('err_denied')} {reason or 'unknown'}")
-            self.status_var.set(self._t("status_ready"))
+            self._set_busy(False, self._t("status_ready"))
             messagebox.showerror("Access Denied", msg)
             return
 
@@ -299,7 +462,7 @@ class ActivatorApp:
 
         dest_path = Path(dir_str)
         extract_mod(zip_path, dest_path)
-        self.status_var.set(self._t("status_ready"))
+        self._set_busy(False, self._t("status_ready"))
         messagebox.showinfo(self._t("success_title"), self._t("success_msg").format(dest=str(dest_path)))
 
 
