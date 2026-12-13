@@ -3,23 +3,41 @@ import hmac
 import io
 import json
 import os
+import secrets
 import sqlite3
 import tempfile
 import zipfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
+import httpx
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
+from starlette.middleware.sessions import SessionMiddleware
 
 APP_TITLE = "ModSafe Server"
 ADMIN_SECRET = os.environ.get("ADMIN_SECRET", "change-me-admin-secret")
 PATREON_WEBHOOK_SECRET = os.environ.get("PATREON_WEBHOOK_SECRET", "")
+PATREON_CLIENT_ID = os.environ.get("PATREON_CLIENT_ID", "")
+PATREON_CLIENT_SECRET = os.environ.get("PATREON_CLIENT_SECRET", "")
+PATREON_REDIRECT_URI = os.environ.get(
+    "PATREON_REDIRECT_URI",
+    "https://modsafe.onrender.com/auth/patreon/callback",
+)
+MODSAFE_ACCESS_TIER_ID = os.environ.get("MODSAFE_ACCESS_TIER_ID", "")
+SESSION_SECRET = os.environ.get("SESSION_SECRET", secrets.token_hex(32))
 DB_PATH = Path(os.environ.get("MODSAFE_DB_PATH", "modsafe.db"))
 DEFAULT_MAX_DEVICES = int(os.environ.get("MODSAFE_MAX_DEVICES", "2"))
 
 app = FastAPI(title=APP_TITLE)
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=SESSION_SECRET,
+    https_only=True,
+    same_site="lax",
+)
 
 
 def get_db() -> sqlite3.Connection:
@@ -79,6 +97,13 @@ class VerifyRequest(BaseModel):
     lang: str | None = "en"
 
 
+def _has_modsafe_access(request: Request) -> bool:
+    if not MODSAFE_ACCESS_TIER_ID:
+        return False
+    auth = request.session.get("modsafe_auth") or {}
+    return bool(auth.get("allowed")) and str(auth.get("tier_id") or "") == str(MODSAFE_ACCESS_TIER_ID)
+
+
 def _extract_email_and_status(payload: dict[str, Any], event_name: str) -> tuple[str | None, bool, str | None]:
     data = payload.get("data") or {}
     attrs = data.get("attributes") or {}
@@ -111,7 +136,7 @@ def _extract_email_and_status(payload: dict[str, Any], event_name: str) -> tuple
 
     patron_status = str(attrs.get("patron_status") or payload.get("patron_status") or "").lower()
     last_charge_status = str(attrs.get("last_charge_status") or "").lower()
-    is_active = patron_status in {"active_patron", "former_patron"} and patron_status == "active_patron"
+    is_active = patron_status == "active_patron"
     if not patron_status and event_name in {"members:pledge:create", "members:pledge:update", "members:create"}:
         is_active = last_charge_status not in {"declined", "fraud"}
 
@@ -129,6 +154,95 @@ def _verify_patreon_signature(raw_body: bytes, signature_header: str | None) -> 
         hashlib.md5,
     ).hexdigest()
     return hmac.compare_digest(expected, signature_header.strip())
+
+
+@app.get("/auth/patreon/login")
+def patreon_login(request: Request) -> RedirectResponse:
+    if not PATREON_CLIENT_ID:
+        raise HTTPException(status_code=500, detail="PATREON_CLIENT_ID missing")
+    state = secrets.token_urlsafe(24)
+    request.session["oauth_state"] = state
+    query = urlencode(
+        {
+            "response_type": "code",
+            "client_id": PATREON_CLIENT_ID,
+            "redirect_uri": PATREON_REDIRECT_URI,
+            "scope": "identity identity[email] identity.memberships",
+            "state": state,
+        }
+    )
+    return RedirectResponse(f"https://www.patreon.com/oauth2/authorize?{query}")
+
+
+@app.get("/auth/patreon/callback")
+async def patreon_callback(request: Request, code: str | None = None, state: str | None = None) -> HTMLResponse:
+    expected_state = request.session.pop("oauth_state", None)
+    if not code or not state or state != expected_state:
+        raise HTTPException(status_code=400, detail="Invalid OAuth state or code")
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        token_resp = await client.post(
+            "https://www.patreon.com/api/oauth2/token",
+            data={
+                "code": code,
+                "grant_type": "authorization_code",
+                "client_id": PATREON_CLIENT_ID,
+                "client_secret": PATREON_CLIENT_SECRET,
+                "redirect_uri": PATREON_REDIRECT_URI,
+            },
+        )
+        token_resp.raise_for_status()
+        access_token = token_resp.json().get("access_token")
+        if not access_token:
+            raise HTTPException(status_code=401, detail="Failed to obtain Patreon access token")
+
+        me_resp = await client.get(
+            "https://www.patreon.com/api/oauth2/v2/identity",
+            params={
+                "include": "memberships,memberships.currently_entitled_tiers",
+                "fields[user]": "email,full_name",
+                "fields[member]": "patron_status,last_charge_status",
+            },
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        me_resp.raise_for_status()
+        me_data = me_resp.json()
+
+    included = me_data.get("included") or []
+    matched_tier: str | None = None
+    is_active_member = False
+
+    for item in included:
+        if not isinstance(item, dict) or item.get("type") != "member":
+            continue
+        attrs = item.get("attributes") or {}
+        status = str(attrs.get("patron_status") or "").lower()
+        charge_status = str(attrs.get("last_charge_status") or "").lower()
+        if status != "active_patron" or charge_status in {"declined", "fraud"}:
+            continue
+
+        tiers = (((item.get("relationships") or {}).get("currently_entitled_tiers") or {}).get("data")) or []
+        for t in tiers:
+            tid = str(t.get("id") or "")
+            if tid and tid == str(MODSAFE_ACCESS_TIER_ID):
+                matched_tier = tid
+                is_active_member = True
+                break
+        if is_active_member:
+            break
+
+    request.session["modsafe_auth"] = {
+        "allowed": is_active_member,
+        "tier_id": matched_tier,
+    }
+
+    if is_active_member:
+        return RedirectResponse(url="/", status_code=302)
+
+    return HTMLResponse(
+        content="<h3>Hozzáférés megtagadva</h3><p>Ehhez a felülethez aktív <b>ModSafe Access</b> tagság szükséges.</p>",
+        status_code=403,
+    )
 
 
 @app.post("/api/webhooks/patreon")
@@ -292,8 +406,19 @@ def verify_access(req: VerifyRequest) -> dict[str, Any]:
 
 
 @app.get("/", response_class=HTMLResponse)
-def dashboard() -> str:
-    return """<!DOCTYPE html>
+def dashboard(request: Request) -> HTMLResponse:
+    if not _has_modsafe_access(request):
+        return HTMLResponse(
+            content=(
+                "<h3>ModSafe – ModSafe Access szükséges</h3>"
+                "<p>A csomaggeneráló csak aktív <b>ModSafe Access</b> tierrel érhető el.</p>"
+                '<a href="/auth/patreon/login">Belépés Patreonnal</a>'
+            ),
+            status_code=403,
+        )
+
+    return HTMLResponse(
+        content="""<!DOCTYPE html>
 <html lang="hu">
 <head>
   <meta charset="utf-8" />
@@ -468,3 +593,4 @@ def dashboard() -> str:
   </script>
 </body>
 </html>"""
+    )
